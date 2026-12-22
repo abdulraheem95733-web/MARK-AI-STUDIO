@@ -40,7 +40,7 @@ html{overflow-x:hidden}body{min-width:0}.wrap{width:100%}.panel,.soundbox{min-wi
 <script src="https://cdn.jsdelivr.net/npm/tus-js-client@4/dist/tus.min.js"></script><script>
 const SB='https://avztymbkxndlfgjcsozk.supabase.co',KEY='sb_publishable_62bCt_jte605lF_K5ADSGQ_J8ZaEnBs',API=SB+'/functions/v1/mark-ai-api',PAY=SB+'/functions/v1/mark-ai-payment';let job=null, librarySounds=[], selectedSounds=new Set();
 const headers={'Content-Type':'application/json','apikey':KEY,'Authorization':'Bearer '+KEY};
-function chooseVideoMode(mode){document.querySelector('#videoType').value=mode;document.querySelector('#localVideoType').value=mode;document.querySelectorAll('.format-card').forEach(x=>x.classList.toggle('active',x.dataset.mode===mode));document.querySelector('#modeMessage').textContent=mode==='short'?'Short video selected · Vertical 9:16.':mode==='normal'?'Normal video selected · Landscape 16:9.':'Long video selected · Landscape 16:9.';document.querySelector('#browserEditor').scrollIntoView({behavior:'smooth',block:'start'});}
+function chooseVideoMode(mode){document.querySelector('#videoType').value=mode;document.querySelector('#localVideoType').value=mode;document.querySelectorAll('.format-card').forEach(x=>x.classList.toggle('active',x.dataset.mode===mode));document.querySelector('#modeMessage').textContent=mode==='short'?'Short video selected · Vertical 9:16.':mode==='normal'?'Normal video selected · Landscape 16:9.':'Long video selected · Landscape 16:9.';}
 function audioMime(file){if(file.type)return file.type;const ext=(file.name.split('.').pop()||'').toLowerCase();return ({mp3:'audio/mpeg',m4a:'audio/mp4',mp4:'audio/mp4',wav:'audio/wav',aac:'audio/aac',ogg:'audio/ogg'})[ext]||'';}
 function duration(file){return new Promise((ok,no)=>{let u=URL.createObjectURL(file),v=document.createElement('video');v.preload='metadata';v.onloadedmetadata=()=>{let d=v.duration;URL.revokeObjectURL(u);Number.isFinite(d)?ok(d):no(Error('Could not read video duration'))};v.onerror=()=>{URL.revokeObjectURL(u);no(Error('Could not read video duration'))};v.src=u})}
 document.querySelector('#video').addEventListener('change',async e=>{let f=e.target.files[0];if(!f)return;document.querySelector('#fileInfo').textContent='Checking duration…';try{let d=await duration(f);document.querySelector('#fileInfo').textContent=f.name+' · '+(f.size/1048576).toFixed(1)+' MB · '+Math.floor(d/60)+'m '+Math.round(d%60)+'s'}catch(err){document.querySelector('#fileInfo').textContent=err.message}});
@@ -81,7 +81,8 @@ async function runBrowserEdit(){
   const ff=await getBrowserEngine(),ext=(v.name.split('.').pop()||'mp4').toLowerCase(),vin='input.'+ext,ain='music.'+(a?(a.name.split('.').pop()||'mp3'):'mp3'),sub='captions.srt';
   await ff.writeFile(vin,new Uint8Array(await v.arrayBuffer()));
   if(a)await ff.writeFile(ain,new Uint8Array(await a.arrayBuffer()));
-  const videoType=document.querySelector('#localVideoType').value,quality=document.querySelector('#localQuality').value;\n  const portrait=videoType==='short',w=quality==='4k'?(portrait?2160:3840):(portrait?1080:1920),h=quality==='4k'?(portrait?3840:2160):(portrait?1920:1080);
+  const videoType=document.querySelector('#localVideoType').value,quality=document.querySelector('#localQuality').value;
+  const portrait=videoType==='short',w=quality==='4k'?(portrait?2160:3840):(portrait?1080:1920),h=quality==='4k'?(portrait?3840:2160):(portrait?1920:1080);
   if(captionSrtText)await ff.writeFile(sub,new TextEncoder().encode(captionSrtText));
   for(let version=1;version<=2;version++){
    const out='mark-version-'+version+'.mp4';

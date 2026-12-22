@@ -20,6 +20,14 @@
 <label for="localMusic">Background music (optional)</label><input id="localMusic" type="file" accept="audio/*">
 <div class="grid"><div><label for="localQuality">Export resolution</label><select id="localQuality"><option value="1920:1080">1080p</option><option value="3840:2160">4K (very demanding)</option></select></div><div><label for="musicVolume">Music volume</label><select id="musicVolume"><option value="0.15">15% (soft)</option><option value="0.25" selected>25%</option><option value="0.4">40%</option><option value="0.6">60%</option></select></div></div>
 <button id="engineBtn" onclick="runBrowserEdit()">Start browser edit</button>
+<div class="divider"></div>
+<h3>Automatic captions</h3>
+<p class="muted">Experimental on-device Whisper speech recognition. First use downloads a speech model and can be slow on older phones. Captions are exported as an SRT file.</p>
+<label for="captionLanguageLocal">Caption language</label>
+<select id="captionLanguageLocal"><option value="en">English</option><option value="hi">Hindi</option><option value="ur">Urdu</option><option value="te">Telugu</option><option value="auto">Auto detect (multilingual)</option></select>
+<button id="captionBtn" onclick="makeCaptions()">Generate captions (SRT)</button>
+<div id="captionStatus" role="status" class="small">Choose a video above first.</div>
+<a id="captionDownload" style="display:none;color:#8de8ff" download="MARK-AI-STUDIO-captions.srt">Download captions (SRT)</a>
 <div id="engineStatus" role="status" class="small">Engine loads only when you start. First load needs internet and may take time. Use a short test clip first.</div>
 <a id="engineDownload" style="display:none;color:#8de8ff" download="MARK-AI-STUDIO-edited.mp4">Download edited video</a>
 </section>
@@ -92,6 +100,48 @@ async function runBrowserEdit(){
  finally{btn.disabled=false}
 }
 
+
+let captionModelPromise=null,captionBlobUrl=null;
+function srtTime(t){t=Math.max(0,Number(t)||0);let ms=Math.round(t*1000),hh=Math.floor(ms/3600000);ms%=3600000;let mm=Math.floor(ms/60000);ms%=60000;let ss=Math.floor(ms/1000);ms%=1000;return String(hh).padStart(2,'0')+':'+String(mm).padStart(2,'0')+':'+String(ss).padStart(2,'0')+','+String(ms).padStart(3,'0')}
+async function getCaptionModel(){
+ if(captionModelPromise)return captionModelPromise;
+ captionModelPromise=(async()=>{
+  const t=await import('https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2');
+  t.env.allowLocalModels=false;t.env.useBrowserCache=true;
+  return await t.pipeline('automatic-speech-recognition','Xenova/whisper-tiny',{quantized:true});
+ })();
+ try{return await captionModelPromise}catch(e){captionModelPromise=null;throw e}
+}
+async function makeCaptions(){
+ const v=document.querySelector('#localVideo').files[0],btn=document.querySelector('#captionBtn'),s=document.querySelector('#captionStatus'),link=document.querySelector('#captionDownload');
+ if(!v){s.textContent='Choose a video above first.';return}
+ if(v.size>100*1048576){s.textContent='For captions on this phone, start with a video under 100 MB.';return}
+ btn.disabled=true;link.style.display='none';
+ try{
+  s.textContent='Loading FFmpeg to extract speech audio…';
+  const ff=await getBrowserEngine(),ext=(v.name.split('.').pop()||'mp4').toLowerCase(),vin='caption-input.'+ext,wav='caption-audio.wav';
+  await ff.writeFile(vin,new Uint8Array(await v.arrayBuffer()));
+  await ff.exec(['-i',vin,'-vn','-ac','1','-ar','16000','-f','wav',wav]);
+  s.textContent='Loading Whisper speech model (first use may take several minutes)…';
+  const asr=await getCaptionModel();
+  const audio=await ff.readFile(wav);
+  const lang=document.querySelector('#captionLanguageLocal').value;
+  const opts={chunk_length_s:30,stride_length_s:5,return_timestamps:true};
+  if(lang!=='auto')opts.language=({en:'english',hi:'hindi',ur:'urdu',te:'telugu'})[lang];
+  s.textContent='Recognising speech… keep this page open.';
+  const result=await asr(audio,opts);
+  const chunks=result.chunks||[{text:result.text||'',timestamp:[0,0]}];
+  let n=0,lines=[];
+  for(const ch of chunks){const start=ch.timestamp&&ch.timestamp[0]!=null?ch.timestamp[0]:0;let end=ch.timestamp&&ch.timestamp[1]!=null?ch.timestamp[1]:start+4; if(end<=start)end=start+3;const text=(ch.text||'').trim();if(text)lines.push((++n)+'\\n'+srtTime(start)+' --> '+srtTime(end)+'\\n'+text)}
+  if(!lines.length)throw Error('No speech text detected in this video.');
+  const blob=new Blob([lines.join('\\n\\n')+'\\n'],{type:'application/x-subrip;charset=utf-8'});
+  if(captionBlobUrl)URL.revokeObjectURL(captionBlobUrl);
+  captionBlobUrl=URL.createObjectURL(blob);link.href=captionBlobUrl;link.style.display='inline-block';
+  s.textContent='Captions created: '+n+' subtitle entries. Download the SRT file.';
+  await ff.deleteFile(vin);await ff.deleteFile(wav);
+ }catch(e){s.textContent='Caption engine error: '+(e&&e.message?e.message:String(e))+'. Try a shorter video or check internet/model download.'}
+ finally{btn.disabled=false}
+}
 async function startUpload(){let f=document.querySelector('#video').files[0],b=document.querySelector('#uploadBtn'),s=document.querySelector('#status');if(!f){s.textContent='Choose a video first.';return}if(f.size>500*1048576){s.textContent='File is over the current 500 MB limit.';return}if(!['video/mp4','video/webm','video/quicktime','video/x-m4v'].includes(f.type)){s.textContent='Choose MP4, WEBM, MOV or M4V.';return}b.disabled=true;try{let d=await duration(f);if(d<=0||d>3600)throw Error('Video must be 60 minutes or shorter.');s.textContent='Creating secure project…';let opts=[...document.querySelectorAll('.checks input')];let r=await fetch(API,{method:'POST',headers,body:JSON.stringify({action:'create',filename:f.name,size_bytes:f.size,duration_seconds:d,mime_type:f.type,caption_language:document.querySelector('#caption').value==='No captions'?'None':document.querySelector('#caption').value,output_quality:document.querySelector('#quality').value,auto_captions:opts[0].checked,noise_reduction:opts[1].checked,voice_enhancement:opts[2].checked,background_music:opts[3].checked,sound_id:[...selectedSounds][0]||null})});let j=await r.json();if(!r.ok||!j.ok)throw Error(j.error||'Project creation failed');job={job_id:j.job_id,guest_token:j.guest_token};s.textContent='Uploading: 0%';await new Promise((resolve,reject)=>{let u=new tus.Upload(f,{endpoint:SB.replace('.supabase.co','.storage.supabase.co')+'/storage/v1/upload/resumable',retryDelays:[0,3000,5000,10000,20000],headers:{apikey:KEY,'x-signature':j.upload.token},chunkSize:6*1048576,uploadDataDuringCreation:true,removeFingerprintOnSuccess:true,metadata:{bucketName:'mark-ai-uploads',objectName:j.upload.path,contentType:f.type,cacheControl:'3600'},onProgress:(a,t)=>s.textContent='Uploading: '+Math.round(a/t*100)+'%',onError:reject,onSuccess:resolve});u.start()});let af=document.querySelector('#ownAudio').files[0];if(af){s.textContent='Preparing audio upload…';let ar=await fetch(API,{method:'POST',headers,body:JSON.stringify({action:'create-audio-upload',...job,filename:af.name,size_bytes:af.size,mime_type:af.type})}),aj=await ar.json();if(!ar.ok||!aj.ok)throw Error(aj.error||'Audio upload setup failed');await new Promise((resolve,reject)=>{new tus.Upload(af,{endpoint:SB.replace('.supabase.co','.storage.supabase.co')+'/storage/v1/upload/resumable',retryDelays:[0,3000,5000,10000],headers:{apikey:KEY,'x-signature':aj.upload.token},chunkSize:6*1048576,metadata:{bucketName:'mark-ai-uploads',objectName:aj.upload.path,contentType:af.type,cacheControl:'3600'},onProgress:(a,t)=>s.textContent='Audio uploading: '+Math.round(a/t*100)+'%',onError:reject,onSuccess:resolve}).start()})}let done=await fetch(API,{method:'POST',headers,body:JSON.stringify({action:'upload-complete',...job})}),dj=await done.json();if(!done.ok||!dj.ok)throw Error(dj.error||'Upload confirmation failed');document.querySelector('#payBtn').disabled=false;s.textContent='Upload complete. Submit the ₹5 payment reference below. AI editing is not yet connected.'}catch(e){s.textContent='Error: '+e.message;b.disabled=false}}
 async function submitReference(){let ref=document.querySelector('#reference').value.trim(),s=document.querySelector('#payStatus'),b=document.querySelector('#payBtn');if(!job){s.textContent='Upload a video first.';return}if(!/^[A-Za-z0-9-]{8,40}$/.test(ref)){s.textContent='Enter a valid reference (8–40 letters/numbers/hyphens).';return}b.disabled=true;try{let r=await fetch(PAY,{method:'POST',headers,body:JSON.stringify({...job,payment_reference:ref})}),j=await r.json();if(!r.ok||!j.ok)throw Error(j.error||'Could not submit reference');s.textContent='Reference submitted. Status is PENDING until the account holder verifies payment.'}catch(e){s.textContent=e.message;b.disabled=false}}
 </script></body></html>

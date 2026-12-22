@@ -29,7 +29,7 @@
 <div id="captionStatus" role="status" class="small">Choose a video above first.</div>
 <a id="captionDownload" style="display:none;color:#8de8ff" download="MARK-AI-STUDIO-captions.srt">Download captions (SRT)</a>
 <div id="engineStatus" role="status" class="small">Engine loads only when you start. First load needs internet and may take time. Use a short test clip first.</div>
-<a id="engineDownload" style="display:none;color:#8de8ff" download="MARK-AI-STUDIO-edited.mp4">Download edited video</a>
+<a id="engineDownload" style="display:none;color:#8de8ff" download="MARK-AI-STUDIO-version-1.mp4">Download Version 1</a><br><a id="engineDownload2" style="display:none;color:#8de8ff" download="MARK-AI-STUDIO-version-2.mp4">Download Version 2</a>
 </section>
 <section class="panel"><h2>02 / Payment</h2><p class="muted">₹5 per video. After upload, pay using the QR code supplied by the account holder and enter the transaction reference. Payment remains pending until the account holder verifies it independently.</p>
 <label for="reference">UPI transaction reference</label><input id="reference" placeholder="Enter transaction reference" maxlength="40"><button id="payBtn" onclick="submitReference()" disabled>Submit payment reference</button><div id="payStatus" class="small"></div></section>
@@ -65,43 +65,39 @@ async function getBrowserEngine(){
 }
 async function runBrowserEdit(){
  const v=document.querySelector('#localVideo').files[0],a=document.querySelector('#localMusic').files[0];
- const btn=document.querySelector('#engineBtn'),status=document.querySelector('#engineStatus'),link=document.querySelector('#engineDownload');
+ const btn=document.querySelector('#engineBtn'),status=document.querySelector('#engineStatus');
+ const l1=document.querySelector('#engineDownload'),l2=document.querySelector('#engineDownload2');
  if(!v){status.textContent='Choose a video first.';return}
- if(v.size>250*1024*1024){status.textContent='For this phone-friendly browser engine, use a video under 250 MB.';return}
- if(a&&a.size>80*1024*1024){status.textContent='Choose audio under 80 MB.';return}
- btn.disabled=true;link.style.display='none';status.textContent='Loading browser video engine…';
+ if(v.size>180*1048576){status.textContent='For two exports on this phone, use a video under 180 MB.';return}
+ if(a&&a.size>80*1048576){status.textContent='Choose audio under 80 MB.';return}
+ btn.disabled=true;l1.style.display='none';l2.style.display='none';status.textContent='Loading browser editing engine…';
  try{
-  const ff=await getBrowserEngine();
-  ff.on('progress',({progress})=>{status.textContent='Rendering: '+Math.max(0,Math.min(100,Math.round(progress*100)))+'%';});
-  const ext=(v.name.split('.').pop()||'mp4').toLowerCase(),vin='input.'+ext,ain='music.'+(a?(a.name.split('.').pop()||'mp3'):'mp3'),out='mark-edited.mp4';
+  const ff=await getBrowserEngine(),ext=(v.name.split('.').pop()||'mp4').toLowerCase(),vin='input.'+ext,ain='music.'+(a?(a.name.split('.').pop()||'mp3'):'mp3'),sub='captions.srt';
   await ff.writeFile(vin,new Uint8Array(await v.arrayBuffer()));
+  if(a)await ff.writeFile(ain,new Uint8Array(await a.arrayBuffer()));
   const [w,h]=document.querySelector('#localQuality').value.split(':');
-  const args=['-i',vin];
-  if(a){await ff.writeFile(ain,new Uint8Array(await a.arrayBuffer()));const vol=document.querySelector('#musicVolume').value;
-   const common=['-vf','scale='+w+':'+h+':force_original_aspect_ratio=decrease,pad='+w+':'+h+':(ow-iw)/2:(oh-ih)/2','-c:v','libx264','-preset','ultrafast','-crf','25','-c:a','aac','-b:a','160k','-movflags','+faststart',out];
-   status.textContent='Mixing music with the video…';
-   try{
-    await ff.exec(['-i',vin,'-stream_loop','-1','-i',ain,'-filter_complex','[0:a]volume=1.0[orig];[1:a]volume='+vol+'[music];[orig][music]amix=inputs=2:duration=first:dropout_transition=2[aout]','-map','0:v:0','-map','[aout]',...common]);
-   }catch(mixError){
-    status.textContent='Video audio track not detected; exporting with background music only…';
-    await ff.exec(['-i',vin,'-stream_loop','-1','-i',ain,'-map','0:v:0','-map','1:a:0','-af','volume='+vol,...common]);
-   }
-  }else{
-   args.push('-map','0:v:0','-map','0:a?','-vf','scale='+w+':'+h+':force_original_aspect_ratio=decrease,pad='+w+':'+h+':(ow-iw)/2:(oh-ih)/2','-c:v','libx264','-preset','ultrafast','-crf','25','-c:a','aac','-b:a','160k','-movflags','+faststart',out);
-   status.textContent='Rendering video on this device…';await ff.exec(args);
+  if(captionSrtText)await ff.writeFile(sub,new TextEncoder().encode(captionSrtText));
+  for(let version=1;version<=2;version++){
+   const out='mark-version-'+version+'.mp4';
+   const style=version===1?"FontSize=18,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1,Alignment=2":"FontSize=20,PrimaryColour=&H0000FFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=3,Shadow=1,Alignment=2";
+   const vf='scale='+w+':'+h+':force_original_aspect_ratio=decrease,pad='+w+':'+h+':(ow-iw)/2:(oh-ih)/2'+(captionSrtText?",subtitles="+sub+":force_style='"+style+"'":"");
+   let args=['-i',vin];
+   if(a){const vol=document.querySelector('#musicVolume').value;args.push('-stream_loop','-1','-i',ain,'-filter_complex','[0:a]volume=1.0[orig];[1:a]volume='+vol+'[music];[orig][music]amix=inputs=2:duration=first:dropout_transition=2[aout]','-map','0:v:0','-map','[aout]');}
+   else args.push('-map','0:v:0','-map','0:a?');
+   args.push('-vf',vf,'-c:v','libx264','-preset','ultrafast','-crf','25','-c:a','aac','-b:a','160k','-movflags','+faststart',out);
+   status.textContent='Rendering version '+version+' of 2…';
+   await ff.exec(args);
+   const data=await ff.readFile(out),blob=new Blob([data.buffer],{type:'video/mp4'}),url=URL.createObjectURL(blob);
+   const link=version===1?l1:l2;link.href=url;link.style.display='inline-block';link.download='MARK-AI-STUDIO-version-'+version+'.mp4';link.textContent='Download Version '+version+' ('+(blob.size/1048576).toFixed(1)+' MB)';
+   await ff.deleteFile(out);
   }
-  const data=await ff.readFile(out),blob=new Blob([data.buffer],{type:'video/mp4'});
-  if(engineOutputUrl)URL.revokeObjectURL(engineOutputUrl);
-  engineOutputUrl=URL.createObjectURL(blob);link.href=engineOutputUrl;link.style.display='inline-block';
-  link.textContent='Download edited MP4 ('+(blob.size/1048576).toFixed(1)+' MB)';
-  status.textContent='Done. Browser render completed. Check the exported video and audio.';
-  await ff.deleteFile(vin);if(a)await ff.deleteFile(ain);await ff.deleteFile(out);
- }catch(e){status.textContent='Engine error: '+(e&&e.message?e.message:String(e))+'. Try a shorter MP4 or lower resolution.';}
+  status.textContent=captionSrtText?'Both versions rendered with permanent captions.':'Both versions rendered. Generate captions first to burn them into the video.';
+  await ff.deleteFile(vin);if(a)await ff.deleteFile(ain);if(captionSrtText)await ff.deleteFile(sub);
+ }catch(e){status.textContent='Render error: '+(e&&e.message?e.message:String(e))+'. Try a shorter MP4 or lower resolution.'}
  finally{btn.disabled=false}
 }
 
-
-let captionModelPromise=null,captionBlobUrl=null;
+let captionModelPromise=null,captionBlobUrl=null,captionSrtText="";
 function srtTime(t){t=Math.max(0,Number(t)||0);let ms=Math.round(t*1000),hh=Math.floor(ms/3600000);ms%=3600000;let mm=Math.floor(ms/60000);ms%=60000;let ss=Math.floor(ms/1000);ms%=1000;return String(hh).padStart(2,'0')+':'+String(mm).padStart(2,'0')+':'+String(ss).padStart(2,'0')+','+String(ms).padStart(3,'0')}
 async function getCaptionModel(){
  if(captionModelPromise)return captionModelPromise;
@@ -134,7 +130,7 @@ async function makeCaptions(){
   let n=0,lines=[];
   for(const ch of chunks){const start=ch.timestamp&&ch.timestamp[0]!=null?ch.timestamp[0]:0;let end=ch.timestamp&&ch.timestamp[1]!=null?ch.timestamp[1]:start+4; if(end<=start)end=start+3;const text=(ch.text||'').trim();if(text)lines.push((++n)+'\\n'+srtTime(start)+' --> '+srtTime(end)+'\\n'+text)}
   if(!lines.length)throw Error('No speech text detected in this video.');
-  const blob=new Blob([lines.join('\\n\\n')+'\\n'],{type:'application/x-subrip;charset=utf-8'});
+  captionSrtText=lines.join('\\n\\n')+'\\n';const blob=new Blob([captionSrtText],{type:'application/x-subrip;charset=utf-8'});
   if(captionBlobUrl)URL.revokeObjectURL(captionBlobUrl);
   captionBlobUrl=URL.createObjectURL(blob);link.href=captionBlobUrl;link.style.display='inline-block';
   s.textContent='Captions created: '+n+' subtitle entries. Download the SRT file.';

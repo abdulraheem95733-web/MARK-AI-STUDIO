@@ -99,6 +99,11 @@ async function runBrowserEdit(){
     status.textContent='Caption styling is unsupported here. Retrying video export without burned-in captions…';
     exitCode=await ff.exec(makeArgs(baseVf,!!a));
    }
+   if(exitCode!==0&&a){
+    try{await ff.deleteFile(out)}catch(_e){}
+    status.textContent='Original audio could not be mixed. Retrying with background music only…';
+    exitCode=await ff.exec(makeArgs(captionsBurned?vf:baseVf,false));
+   }
    if(exitCode!==0)throw Error('FFmpeg render failed with exit code '+exitCode);
    const data=await ff.readFile(out),blob=new Blob([data.buffer],{type:'video/mp4'}),url=URL.createObjectURL(blob);
    const link=version===1?l1:l2;link.href=url;link.style.display='inline-block';link.download='MARK-AI-STUDIO-version-'+version+'.mp4';link.textContent='Download Version '+version+' ('+(blob.size/1048576).toFixed(1)+' MB)';

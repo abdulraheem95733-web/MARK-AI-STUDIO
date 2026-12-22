@@ -17,7 +17,7 @@ html{overflow-x:hidden}body{min-width:0}.wrap{width:100%}.panel,.soundbox{min-wi
 <section class="panel" id="browserEditor">
 <h2>03 / Browser editing engine</h2>
 <p class="muted">This runs on your device. Choose a video and optional audio track, then export a mixed video. Keep this page open while it processes.</p>
-<label for="localVideo">Video to edit</label><input id="localVideo" type="file" accept="video/mp4,video/webm,video/quicktime,.m4v">
+<label for="localVideo">Video to edit</label><input id="localVideo" type="file" accept="video/mp4,video/webm,video/quicktime,.m4v"><div id="localVideoInfo" class="small">No editing video selected</div>
 <label for="localMusic">Background music (optional)</label><input id="localMusic" type="file" accept="audio/*">
 <div class="grid"><div><label for="localQuality">Export resolution</label><select id="localQuality"><option value="1920:1080">1080p</option><option value="3840:2160">4K (very demanding)</option></select></div><div><label for="musicVolume">Music volume</label><select id="musicVolume"><option value="0.15">15% (soft)</option><option value="0.25" selected>25%</option><option value="0.4">40%</option><option value="0.6">60%</option></select></div></div>
 <button id="engineBtn" onclick="runBrowserEdit()">Start browser edit</button>
@@ -64,6 +64,8 @@ async function getBrowserEngine(){
  })();
  try{return await ffmpegLoading}catch(e){ffmpegLoading=null;throw e}
 }
+document.querySelector('#localVideo').addEventListener('change',async e=>{const f=e.target.files[0],info=document.querySelector('#localVideoInfo');if(!f){info.textContent='No editing video selected';return}info.textContent='Checking video…';if(!['video/mp4','video/webm','video/quicktime','video/x-m4v'].includes(f.type)){info.textContent='Unsupported video format. Choose MP4, WEBM, MOV or M4V.';e.target.value='';return}if(f.size>180*1048576){info.textContent='Video is over the 180 MB browser-editing limit.';e.target.value='';return}try{const d=await duration(f);if(!Number.isFinite(d)||d<=0){throw Error('Could not read video duration')}info.textContent=f.name+' · '+(f.size/1048576).toFixed(1)+' MB · '+Math.floor(d/60)+'m '+Math.round(d%60)+'s'}catch(err){info.textContent=err.message;e.target.value=''}});
+document.querySelector('#localMusic').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;if(!f.type.startsWith('audio/')){alert('Choose an audio file.');e.target.value='';return}if(f.size>80*1048576){alert('Audio is over the 80 MB editing limit.');e.target.value='';return}});
 async function runBrowserEdit(){
  const v=document.querySelector('#localVideo').files[0],a=document.querySelector('#localMusic').files[0];
  const btn=document.querySelector('#engineBtn'),status=document.querySelector('#engineStatus');

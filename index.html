@@ -124,7 +124,7 @@ async function makeCaptions(){
   await ff.exec(['-i',vin,'-vn','-ac','1','-ar','16000','-f','wav',wav]);
   s.textContent='Loading Whisper speech model (first use may take several minutes)…';
   const asr=await getCaptionModel();
-  const audio=await ff.readFile(wav);
+  const wavBytes=await ff.readFile(wav);const audioContext=new (window.AudioContext||window.webkitAudioContext)();const decoded=await audioContext.decodeAudioData(wavBytes.buffer.slice(wavBytes.byteOffset,wavBytes.byteOffset+wavBytes.byteLength));const audio=decoded.getChannelData(0);await audioContext.close();
   const lang=document.querySelector('#captionLanguageLocal').value;
   const opts={chunk_length_s:30,stride_length_s:5,return_timestamps:true};
   if(lang!=='auto')opts.language=({en:'english',hi:'hindi',ur:'urdu',te:'telugu'})[lang];

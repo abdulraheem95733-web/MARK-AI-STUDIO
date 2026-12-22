@@ -131,7 +131,8 @@ async function makeCaptions(){
   s.textContent='Loading FFmpeg to extract speech audio…';
   const ff=await getBrowserEngine(),ext=(v.name.split('.').pop()||'mp4').toLowerCase(),vin='caption-input.'+ext,wav='caption-audio.wav';
   await ff.writeFile(vin,new Uint8Array(await v.arrayBuffer()));
-  await ff.exec(['-i',vin,'-vn','-ac','1','-ar','16000','-f','wav',wav]);
+  const extractCode=await ff.exec(['-i',vin,'-vn','-ac','1','-ar','16000','-f','wav',wav]);
+  if(extractCode!==0)throw Error('Could not extract audio from this video (FFmpeg '+extractCode+'). Try an MP4 with a speech/audio track.');
   s.textContent='Loading Whisper speech model (first use may take several minutes)…';
   const asr=await getCaptionModel();
   const wavBytes=await ff.readFile(wav);const audioContext=new (window.AudioContext||window.webkitAudioContext)();const decoded=await audioContext.decodeAudioData(wavBytes.buffer.slice(wavBytes.byteOffset,wavBytes.byteOffset+wavBytes.byteLength));const audio=decoded.getChannelData(0);await audioContext.close();

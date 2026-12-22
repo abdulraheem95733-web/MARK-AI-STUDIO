@@ -86,7 +86,8 @@ async function runBrowserEdit(){
    else args.push('-map','0:v:0','-map','0:a?');
    args.push('-vf',vf,'-c:v','libx264','-preset','ultrafast','-crf','25','-c:a','aac','-b:a','160k','-movflags','+faststart',out);
    status.textContent='Rendering version '+version+' of 2…';
-   await ff.exec(args);
+   const exitCode=await ff.exec(args);
+   if(exitCode!==0)throw Error('FFmpeg render failed with exit code '+exitCode);
    const data=await ff.readFile(out),blob=new Blob([data.buffer],{type:'video/mp4'}),url=URL.createObjectURL(blob);
    const link=version===1?l1:l2;link.href=url;link.style.display='inline-block';link.download='MARK-AI-STUDIO-version-'+version+'.mp4';link.textContent='Download Version '+version+' ('+(blob.size/1048576).toFixed(1)+' MB)';
    await ff.deleteFile(out);
@@ -128,9 +129,9 @@ async function makeCaptions(){
   const result=await asr(audio,opts);
   const chunks=result.chunks||[{text:result.text||'',timestamp:[0,0]}];
   let n=0,lines=[];
-  for(const ch of chunks){const start=ch.timestamp&&ch.timestamp[0]!=null?ch.timestamp[0]:0;let end=ch.timestamp&&ch.timestamp[1]!=null?ch.timestamp[1]:start+4; if(end<=start)end=start+3;const text=(ch.text||'').trim();if(text)lines.push((++n)+'\\n'+srtTime(start)+' --> '+srtTime(end)+'\\n'+text)}
+  for(const ch of chunks){const start=ch.timestamp&&ch.timestamp[0]!=null?ch.timestamp[0]:0;let end=ch.timestamp&&ch.timestamp[1]!=null?ch.timestamp[1]:start+4; if(end<=start)end=start+3;const text=(ch.text||'').trim();if(text)lines.push((++n)+'\n'+srtTime(start)+' --> '+srtTime(end)+'\n'+text)}
   if(!lines.length)throw Error('No speech text detected in this video.');
-  captionSrtText=lines.join('\\n\\n')+'\\n';const blob=new Blob([captionSrtText],{type:'application/x-subrip;charset=utf-8'});
+  captionSrtText=lines.join('\n\n')+'\n';const blob=new Blob([captionSrtText],{type:'application/x-subrip;charset=utf-8'});
   if(captionBlobUrl)URL.revokeObjectURL(captionBlobUrl);
   captionBlobUrl=URL.createObjectURL(blob);link.href=captionBlobUrl;link.style.display='inline-block';
   s.textContent='Captions created: '+n+' subtitle entries. Download the SRT file.';

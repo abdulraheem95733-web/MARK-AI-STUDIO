@@ -86,7 +86,13 @@ async function runBrowserEdit(){
    else args.push('-map','0:v:0','-map','0:a?');
    args.push('-vf',vf,'-c:v','libx264','-preset','ultrafast','-crf','25','-c:a','aac','-b:a','160k','-movflags','+faststart',out);
    status.textContent='Rendering version '+version+' of 2…';
-   const exitCode=await ff.exec(args);
+   let exitCode=await ff.exec(args);
+   if(exitCode!==0 && a){
+    try{await ff.deleteFile(out)}catch(_e){}
+    const vol=document.querySelector('#musicVolume').value;
+    const fallback=['-i',vin,'-stream_loop','-1','-i',ain,'-filter_complex','[1:a]volume='+vol+'[music]','-map','0:v:0','-map','[music]','-vf',vf,'-c:v','libx264','-preset','ultrafast','-crf','25','-c:a','aac','-b:a','160k','-shortest','-movflags','+faststart',out];
+    exitCode=await ff.exec(fallback);
+   }
    if(exitCode!==0)throw Error('FFmpeg render failed with exit code '+exitCode);
    const data=await ff.readFile(out),blob=new Blob([data.buffer],{type:'video/mp4'}),url=URL.createObjectURL(blob);
    const link=version===1?l1:l2;link.href=url;link.style.display='inline-block';link.download='MARK-AI-STUDIO-version-'+version+'.mp4';link.textContent='Download Version '+version+' ('+(blob.size/1048576).toFixed(1)+' MB)';

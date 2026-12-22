@@ -97,6 +97,11 @@ async function runBrowserEdit(){
    const makeArgs=(filter,withMusic,withFx)=>{let x=['-i',vin];if(withMusic){const vol=document.querySelector('#musicVolume').value,voice=withFx&&audioFx?'[0:a]'+audioFx+'[orig];':'[0:a]anull[orig];';x.push('-stream_loop','-1','-i',ain,'-filter_complex',voice+'[1:a]volume='+vol+'[music];[orig][music]amix=inputs=2:duration=first:dropout_transition=2[aout]','-map','0:v:0','-map','[aout]')}else if(a){const vol=document.querySelector('#musicVolume').value;x.push('-stream_loop','-1','-i',ain,'-filter_complex','[1:a]volume='+vol+'[music]','-map','0:v:0','-map','[music]')}else if(withFx&&audioFx){x.push('-filter_complex','[0:a]'+audioFx+'[voice]','-map','0:v:0','-map','[voice]')}else x.push('-map','0:v:0','-map','0:a?');x.push('-vf',filter,'-c:v','libx264','-preset','ultrafast','-crf','25','-c:a','aac','-b:a','160k');if(a&&!withMusic)x.push('-shortest');x.push('-movflags','+faststart',out);return x};
    status.textContent='Rendering version '+version+' of 2…';
    let exitCode=await ff.exec(makeArgs(vf,!!a,true));
+   if(exitCode!==0&&(useNoise||useVoice)){
+    try{await ff.deleteFile(out)}catch(_e){}
+    status.textContent='Audio filters are not supported. Retrying with original audio and music without enhancement…';
+    exitCode=await ff.exec(makeArgs(vf,!!a,false));
+   }
    if(exitCode!==0&&captionSrtText){
     try{await ff.deleteFile(out)}catch(_e){}
     captionsBurned=false;
@@ -137,18 +142,19 @@ async function getCaptionModel(){
 }
 async function makeCaptions(){
  const v=document.querySelector('#localVideo').files[0],btn=document.querySelector('#captionBtn'),s=document.querySelector('#captionStatus'),link=document.querySelector('#captionDownload');
+ let ff=null,vin=null,wav=null,audioContext=null;
  if(!v){s.textContent='Choose a video above first.';return}
  if(v.size>100*1048576){s.textContent='For captions on this phone, start with a video under 100 MB.';return}
  btn.disabled=true;link.style.display='none';
  try{
   s.textContent='Loading FFmpeg to extract speech audio…';
-  const ff=await getBrowserEngine(),ext=(v.name.split('.').pop()||'mp4').toLowerCase(),vin='caption-input.'+ext,wav='caption-audio.wav';
+  ff=await getBrowserEngine();const ext=(v.name.split('.').pop()||'mp4').toLowerCase();vin='caption-input.'+ext;wav='caption-audio.wav';
   await ff.writeFile(vin,new Uint8Array(await v.arrayBuffer()));
   const extractCode=await ff.exec(['-i',vin,'-vn','-ac','1','-ar','16000','-f','wav',wav]);
   if(extractCode!==0)throw Error('Could not extract audio from this video (FFmpeg '+extractCode+'). Try an MP4 with a speech/audio track.');
   s.textContent='Loading Whisper speech model (first use may take several minutes)…';
   const asr=await getCaptionModel();
-  const wavBytes=await ff.readFile(wav);const audioContext=new (window.AudioContext||window.webkitAudioContext)();const decoded=await audioContext.decodeAudioData(wavBytes.buffer.slice(wavBytes.byteOffset,wavBytes.byteOffset+wavBytes.byteLength));const audio=decoded.getChannelData(0);await audioContext.close();
+  const wavBytes=await ff.readFile(wav);audioContext=new (window.AudioContext||window.webkitAudioContext)();const decoded=await audioContext.decodeAudioData(wavBytes.buffer.slice(wavBytes.byteOffset,wavBytes.byteOffset+wavBytes.byteLength));if(decoded.duration>900)throw Error('For stable captions on mobile, use a video with up to 15 minutes of speech.');const audio=new Float32Array(decoded.getChannelData(0));await audioContext.close();audioContext=null;
   const lang=document.querySelector('#captionLanguageLocal').value;
   const opts={chunk_length_s:30,stride_length_s:5,return_timestamps:true};
   if(lang!=='auto')opts.language=({en:'english',hi:'hindi',ur:'urdu',te:'telugu'})[lang];
@@ -162,9 +168,8 @@ async function makeCaptions(){
   if(captionBlobUrl)URL.revokeObjectURL(captionBlobUrl);
   captionBlobUrl=URL.createObjectURL(blob);link.href=captionBlobUrl;link.style.display='inline-block';
   s.textContent='Captions created: '+n+' subtitle entries. Download the SRT file.';
-  await ff.deleteFile(vin);await ff.deleteFile(wav);
  }catch(e){s.textContent='Caption engine error: '+(e&&e.message?e.message:String(e))+'. Try a shorter video or check internet/model download.'}
- finally{btn.disabled=false}
+ finally{if(audioContext){try{await audioContext.close()}catch(_e){}}if(ff){if(vin){try{await ff.deleteFile(vin)}catch(_e){}}if(wav){try{await ff.deleteFile(wav)}catch(_e){}}}btn.disabled=false}
 }
 function videoMime(file){const t=(file.type||"").toLowerCase();if(["video/mp4","video/webm","video/quicktime","video/x-m4v"].includes(t))return t;const ext=(file.name.split(".").pop()||"").toLowerCase();return ({mp4:"video/mp4",webm:"video/webm",mov:"video/quicktime",m4v:"video/x-m4v"})[ext]||""}
 async function readApiResponse(response){const raw=await response.text();let data;try{data=JSON.parse(raw)}catch(_e){throw Error("Server response was not valid JSON (HTTP "+response.status+").")}if(!response.ok||data.ok===false)throw Error(data.error||data.message||("Request failed (HTTP "+response.status+")."));return data}

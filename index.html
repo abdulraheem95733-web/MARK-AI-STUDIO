@@ -148,6 +148,39 @@ async function makeCaptions(){
  }catch(e){s.textContent='Caption engine error: '+(e&&e.message?e.message:String(e))+'. Try a shorter video or check internet/model download.'}
  finally{btn.disabled=false}
 }
-async function startUpload(){let f=document.querySelector('#video').files[0],b=document.querySelector('#uploadBtn'),s=document.querySelector('#status');if(!f){s.textContent='Choose a video first.';return}if(f.size>500*1048576){s.textContent='File is over the current 500 MB limit.';return}if(!['video/mp4','video/webm','video/quicktime','video/x-m4v'].includes(f.type)){s.textContent='Choose MP4, WEBM, MOV or M4V.';return}b.disabled=true;try{let d=await duration(f);if(d<=0||d>3600)throw Error('Video must be 60 minutes or shorter.');s.textContent='Creating secure project…';let opts=[...document.querySelectorAll('.checks input')];let r=await fetch(API,{method:'POST',headers,body:JSON.stringify({action:'create',filename:f.name,size_bytes:f.size,duration_seconds:d,mime_type:f.type,caption_language:document.querySelector('#caption').value==='No captions'?'None':document.querySelector('#caption').value,output_quality:document.querySelector('#quality').value,auto_captions:opts[0].checked,noise_reduction:opts[1].checked,voice_enhancement:opts[2].checked,background_music:opts[3].checked,sound_id:[...selectedSounds][0]||null})});let j=await r.json();if(!r.ok||!j.ok)throw Error(j.error||'Project creation failed');job={job_id:j.job_id,guest_token:j.guest_token};s.textContent='Uploading: 0%';await new Promise((resolve,reject)=>{let u=new tus.Upload(f,{endpoint:SB.replace('.supabase.co','.storage.supabase.co')+'/storage/v1/upload/resumable',retryDelays:[0,3000,5000,10000,20000],headers:{apikey:KEY,'x-signature':j.upload.token},chunkSize:6*1048576,uploadDataDuringCreation:true,removeFingerprintOnSuccess:true,metadata:{bucketName:'mark-ai-uploads',objectName:j.upload.path,contentType:f.type,cacheControl:'3600'},onProgress:(a,t)=>s.textContent='Uploading: '+Math.round(a/t*100)+'%',onError:reject,onSuccess:resolve});u.start()});let af=document.querySelector('#ownAudio').files[0];if(af){s.textContent='Preparing audio upload…';let ar=await fetch(API,{method:'POST',headers,body:JSON.stringify({action:'create-audio-upload',...job,filename:af.name,size_bytes:af.size,mime_type:af.type})}),aj=await ar.json();if(!ar.ok||!aj.ok)throw Error(aj.error||'Audio upload setup failed');await new Promise((resolve,reject)=>{new tus.Upload(af,{endpoint:SB.replace('.supabase.co','.storage.supabase.co')+'/storage/v1/upload/resumable',retryDelays:[0,3000,5000,10000],headers:{apikey:KEY,'x-signature':aj.upload.token},chunkSize:6*1048576,metadata:{bucketName:'mark-ai-uploads',objectName:aj.upload.path,contentType:af.type,cacheControl:'3600'},onProgress:(a,t)=>s.textContent='Audio uploading: '+Math.round(a/t*100)+'%',onError:reject,onSuccess:resolve}).start()})}let done=await fetch(API,{method:'POST',headers,body:JSON.stringify({action:'upload-complete',...job})}),dj=await done.json();if(!done.ok||!dj.ok)throw Error(dj.error||'Upload confirmation failed');document.querySelector('#payBtn').disabled=false;s.textContent='Upload complete. Submit the ₹5 payment reference below. AI editing is not yet connected.'}catch(e){s.textContent='Error: '+e.message;b.disabled=false}}
+function videoMime(file){const t=(file.type||"").toLowerCase();if(["video/mp4","video/webm","video/quicktime","video/x-m4v"].includes(t))return t;const ext=(file.name.split(".").pop()||"").toLowerCase();return ({mp4:"video/mp4",webm:"video/webm",mov:"video/quicktime",m4v:"video/x-m4v"})[ext]||""}
+async function readApiResponse(response){const raw=await response.text();let data;try{data=JSON.parse(raw)}catch(_e){throw Error("Server response was not valid JSON (HTTP "+response.status+").")}if(!response.ok||data.ok===false)throw Error(data.error||data.message||("Request failed (HTTP "+response.status+")."));return data}
+async function startUpload(){
+ let f=document.querySelector('#video').files[0],b=document.querySelector('#uploadBtn'),s=document.querySelector('#status');
+ if(!f){s.textContent='Choose a video first.';return}
+ if(f.size>500*1048576){s.textContent='File is over the current 500 MB limit.';return}
+ const mime=videoMime(f);if(!mime){s.textContent='Unsupported video. Choose an MP4, WEBM, MOV or M4V file.';return}
+ b.disabled=true;
+ try{
+  let d=await duration(f);if(d<=0||d>3600)throw Error('Video must be 60 minutes or shorter.');
+  s.textContent='Creating secure project…';
+  let opts=[...document.querySelectorAll('.checks input')];
+  let r=await fetch(API,{method:'POST',headers,body:JSON.stringify({action:'create',filename:f.name,size_bytes:f.size,duration_seconds:d,mime_type:mime,caption_language:document.querySelector('#caption').value==='No captions'?'None':document.querySelector('#caption').value,output_quality:document.querySelector('#quality').value,auto_captions:opts[0].checked,noise_reduction:opts[1].checked,voice_enhancement:opts[2].checked,background_music:opts[3].checked,sound_id:[...selectedSounds][0]||null})});
+  let j=await readApiResponse(r);if(!j.job_id||!j.guest_token||!j.upload?.path||!j.upload?.token)throw Error('Server did not return the secure upload details.');
+  job={job_id:j.job_id,guest_token:j.guest_token};s.textContent='Starting secure video upload…';
+  await new Promise((resolve,reject)=>{
+   let u=new tus.Upload(f,{endpoint:'https://avztymbkxndlfgjcsozk.storage.supabase.co/storage/v1/upload/resumable',retryDelays:[0,3000,5000,10000,20000],headers:{apikey:KEY,'x-signature':j.upload.token},chunkSize:6*1048576,uploadDataDuringCreation:true,removeFingerprintOnSuccess:true,metadata:{bucketName:'mark-ai-uploads',objectName:j.upload.path,contentType:mime,cacheControl:'3600'},onProgress:(a,t)=>s.textContent='Uploading video: '+Math.round(a/t*100)+'%',onError:error=>reject(Error(error?.message||String(error))),onSuccess:resolve});
+   u.start();
+  });
+  let af=document.querySelector('#ownAudio').files[0];
+  if(af){
+   s.textContent='Preparing audio upload…';
+   let ar=await fetch(API,{method:'POST',headers,body:JSON.stringify({action:'create-audio-upload',...job,filename:af.name,size_bytes:af.size,mime_type:af.type})}),aj=await readApiResponse(ar);
+   if(!aj.upload?.path||!aj.upload?.token)throw Error('Server did not return secure audio upload details.');
+   await new Promise((resolve,reject)=>{
+    new tus.Upload(af,{endpoint:'https://avztymbkxndlfgjcsozk.storage.supabase.co/storage/v1/upload/resumable',retryDelays:[0,3000,5000,10000,20000],headers:{apikey:KEY,'x-signature':aj.upload.token},chunkSize:6*1048576,uploadDataDuringCreation:true,removeFingerprintOnSuccess:true,metadata:{bucketName:'mark-ai-uploads',objectName:aj.upload.path,contentType:af.type,cacheControl:'3600'},onProgress:(a,t)=>s.textContent='Uploading audio: '+Math.round(a/t*100)+'%',onError:error=>reject(Error(error?.message||String(error))),onSuccess:resolve}).start();
+   });
+  }
+  s.textContent='Checking uploaded file…';
+  let done=await fetch(API,{method:'POST',headers,body:JSON.stringify({action:'upload-complete',...job})}),dj=await readApiResponse(done);
+  document.querySelector('#payBtn').disabled=false;
+  s.textContent='Upload complete. Your video is saved. Submit the ₹5 payment reference below. Editing is not yet connected to the upload backend.';
+ }catch(e){s.textContent='Upload error: '+(e&&e.message?e.message:String(e));b.disabled=false}
+}
 async function submitReference(){let ref=document.querySelector('#reference').value.trim(),s=document.querySelector('#payStatus'),b=document.querySelector('#payBtn');if(!job){s.textContent='Upload a video first.';return}if(!/^[A-Za-z0-9-]{8,40}$/.test(ref)){s.textContent='Enter a valid reference (8–40 letters/numbers/hyphens).';return}b.disabled=true;try{let r=await fetch(PAY,{method:'POST',headers,body:JSON.stringify({...job,payment_reference:ref})}),j=await r.json();if(!r.ok||!j.ok)throw Error(j.error||'Could not submit reference');s.textContent='Reference submitted. Status is PENDING until the account holder verifies payment.'}catch(e){s.textContent=e.message;b.disabled=false}}
 </script></body></html>

@@ -84,28 +84,27 @@ async function runBrowserEdit(){
   const videoType=document.querySelector('#localVideoType').value,quality=document.querySelector('#localQuality').value;
   const portrait=videoType==='short',w=quality==='4k'?(portrait?2160:3840):(portrait?1080:1920),h=quality==='4k'?(portrait?3840:2160):(portrait?1920:1080);
   if(captionSrtText)await ff.writeFile(sub,new TextEncoder().encode(captionSrtText));
+  let captionsBurned=!!captionSrtText;
   for(let version=1;version<=2;version++){
    const out='mark-version-'+version+'.mp4';
    const style=version===1?"FontSize=18,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1,Alignment=2":"FontSize=20,PrimaryColour=&H0000FFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=3,Shadow=1,Alignment=2";
-   const vf='scale='+w+':'+h+':force_original_aspect_ratio=decrease,pad='+w+':'+h+':(ow-iw)/2:(oh-ih)/2'+(captionSrtText?",subtitles="+sub+":force_style='"+style+"'":"");
-   let args=['-i',vin];
-   if(a){const vol=document.querySelector('#musicVolume').value;args.push('-stream_loop','-1','-i',ain,'-filter_complex','[0:a]volume=1.0[orig];[1:a]volume='+vol+'[music];[orig][music]amix=inputs=2:duration=first:dropout_transition=2[aout]','-map','0:v:0','-map','[aout]');}
-   else args.push('-map','0:v:0','-map','0:a?');
-   args.push('-vf',vf,'-c:v','libx264','-preset','ultrafast','-crf','25','-c:a','aac','-b:a','160k','-movflags','+faststart',out);
+   const baseVf='scale='+w+':'+h+':force_original_aspect_ratio=decrease,pad='+w+':'+h+':(ow-iw)/2:(oh-ih)/2';
+   const vf=baseVf+(captionSrtText?",subtitles="+sub+":force_style='"+style+"'":"");
+   const makeArgs=(filter,withMusic)=>{let x=['-i',vin];if(withMusic){const vol=document.querySelector('#musicVolume').value;x.push('-stream_loop','-1','-i',ain,'-filter_complex','[0:a]volume=1.0[orig];[1:a]volume='+vol+'[music];[orig][music]amix=inputs=2:duration=first:dropout_transition=2[aout]','-map','0:v:0','-map','[aout]')}else if(a){const vol=document.querySelector('#musicVolume').value;x.push('-stream_loop','-1','-i',ain,'-filter_complex','[1:a]volume='+vol+'[music]','-map','0:v:0','-map','[music]')}else x.push('-map','0:v:0','-map','0:a?');x.push('-vf',filter,'-c:v','libx264','-preset','ultrafast','-crf','25','-c:a','aac','-b:a','160k');if(a&&!withMusic)x.push('-shortest');x.push('-movflags','+faststart',out);return x};
    status.textContent='Rendering version '+version+' of 2…';
-   let exitCode=await ff.exec(args);
-   if(exitCode!==0 && a){
+   let exitCode=await ff.exec(makeArgs(vf,!!a));
+   if(exitCode!==0&&captionSrtText){
     try{await ff.deleteFile(out)}catch(_e){}
-    const vol=document.querySelector('#musicVolume').value;
-    const fallback=['-i',vin,'-stream_loop','-1','-i',ain,'-filter_complex','[1:a]volume='+vol+'[music]','-map','0:v:0','-map','[music]','-vf',vf,'-c:v','libx264','-preset','ultrafast','-crf','25','-c:a','aac','-b:a','160k','-shortest','-movflags','+faststart',out];
-    exitCode=await ff.exec(fallback);
+    captionsBurned=false;
+    status.textContent='Caption styling is unsupported here. Retrying video export without burned-in captions…';
+    exitCode=await ff.exec(makeArgs(baseVf,!!a));
    }
    if(exitCode!==0)throw Error('FFmpeg render failed with exit code '+exitCode);
    const data=await ff.readFile(out),blob=new Blob([data.buffer],{type:'video/mp4'}),url=URL.createObjectURL(blob);
    const link=version===1?l1:l2;link.href=url;link.style.display='inline-block';link.download='MARK-AI-STUDIO-version-'+version+'.mp4';link.textContent='Download Version '+version+' ('+(blob.size/1048576).toFixed(1)+' MB)';
    await ff.deleteFile(out);
   }
-  status.textContent=captionSrtText?'Both versions rendered with permanent captions.':'Both versions rendered. Generate captions first to burn them into the video.';
+  status.textContent=captionsBurned?'Both versions rendered with permanent captions.':'Both versions rendered without burned-in captions. Your SRT captions are still available to download separately.';
   await ff.deleteFile(vin);if(a)await ff.deleteFile(ain);if(captionSrtText)await ff.deleteFile(sub);
  }catch(e){status.textContent='Render error: '+(e&&e.message?e.message:String(e))+'. Try a shorter MP4 or lower resolution.'}
  finally{btn.disabled=false}

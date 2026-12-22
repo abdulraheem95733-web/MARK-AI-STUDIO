@@ -20,7 +20,7 @@
 <label for="localMusic">Background music (optional)</label><input id="localMusic" type="file" accept="audio/*">
 <div class="grid"><div><label for="localQuality">Export resolution</label><select id="localQuality"><option value="1920:1080">1080p</option><option value="3840:2160">4K (very demanding)</option></select></div><div><label for="musicVolume">Music volume</label><select id="musicVolume"><option value="0.15">15% (soft)</option><option value="0.25" selected>25%</option><option value="0.4">40%</option><option value="0.6">60%</option></select></div></div>
 <button id="engineBtn" onclick="runBrowserEdit()">Start browser edit</button>
-<div id="engineStatus" role="status" class="small">Engine loads only when you start. First load needs internet and may take time.</div>
+<div id="engineStatus" role="status" class="small">Engine loads only when you start. First load needs internet and may take time. Use a short test clip first.</div>
 <a id="engineDownload" style="display:none;color:#8de8ff" download="MARK-AI-STUDIO-edited.mp4">Download edited video</a>
 </section>
 <section class="panel"><h2>02 / Payment</h2><p class="muted">₹5 per video. After upload, pay using the QR code supplied by the account holder and enter the transaction reference. Payment remains pending until the account holder verifies it independently.</p>
@@ -69,11 +69,19 @@ async function runBrowserEdit(){
   await ff.writeFile(vin,new Uint8Array(await v.arrayBuffer()));
   const [w,h]=document.querySelector('#localQuality').value.split(':');
   const args=['-i',vin];
-  if(a){await ff.writeFile(ain,new Uint8Array(await a.arrayBuffer()));const vol=document.querySelector('#musicVolume').value;args.push('-i',ain,'-filter_complex','[0:a]volume=1.0[orig];[1:a]volume='+vol+'[music];[orig][music]amix=inputs=2:duration=first:dropout_transition=2[aout]','-map','0:v:0','-map','[aout]');}
-  else args.push('-map','0:v:0','-map','0:a?');
-  args.push('-vf','scale='+w+':'+h+':force_original_aspect_ratio=decrease,pad='+w+':'+h+':(ow-iw)/2:(oh-ih)/2','-c:v','libx264','-preset','ultrafast','-crf','25','-c:a','aac','-b:a','160k','-movflags','+faststart',out);
-  status.textContent='Rendering video and mixing audio on this device…';
-  await ff.exec(args);
+  if(a){await ff.writeFile(ain,new Uint8Array(await a.arrayBuffer()));const vol=document.querySelector('#musicVolume').value;
+   const common=['-vf','scale='+w+':'+h+':force_original_aspect_ratio=decrease,pad='+w+':'+h+':(ow-iw)/2:(oh-ih)/2','-c:v','libx264','-preset','ultrafast','-crf','25','-c:a','aac','-b:a','160k','-movflags','+faststart',out];
+   status.textContent='Mixing music with the video…';
+   try{
+    await ff.exec(['-i',vin,'-stream_loop','-1','-i',ain,'-filter_complex','[0:a]volume=1.0[orig];[1:a]volume='+vol+'[music];[orig][music]amix=inputs=2:duration=first:dropout_transition=2[aout]','-map','0:v:0','-map','[aout]',...common]);
+   }catch(mixError){
+    status.textContent='Video audio track not detected; exporting with background music only…';
+    await ff.exec(['-i',vin,'-stream_loop','-1','-i',ain,'-map','0:v:0','-map','1:a:0','-af','volume='+vol,...common]);
+   }
+  }else{
+   args.push('-map','0:v:0','-map','0:a?','-vf','scale='+w+':'+h+':force_original_aspect_ratio=decrease,pad='+w+':'+h+':(ow-iw)/2:(oh-ih)/2','-c:v','libx264','-preset','ultrafast','-crf','25','-c:a','aac','-b:a','160k','-movflags','+faststart',out);
+   status.textContent='Rendering video on this device…';await ff.exec(args);
+  }
   const data=await ff.readFile(out),blob=new Blob([data.buffer],{type:'video/mp4'});
   if(engineOutputUrl)URL.revokeObjectURL(engineOutputUrl);
   engineOutputUrl=URL.createObjectURL(blob);link.href=engineOutputUrl;link.style.display='inline-block';
